@@ -1,0 +1,6 @@
+employee_name,department,date,check_in,check_out,status
+Alice Johnson,HR,2026-08-04,09:02:00,17:35:00,Present
+Bob Smith,IT,2026-08-04,08:58:00,17:12:00,Present
+Charlie Brown,Finance,2026-08-04,09:25:00,18:01:00,Late
+Diana Prince,Sales,2026-08-04,,,Absent
+Ethan Lee,Marketing,2026-08-04,09:10:00,17:45:00,Present

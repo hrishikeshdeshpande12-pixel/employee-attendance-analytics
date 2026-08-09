@@ -5,3 +5,4 @@ google-cloud-bigquery==3.42.3
 pandas==3.0.5
 numpy==2.5.1
 pyarrow
+pandas-gbq>=0.26.1

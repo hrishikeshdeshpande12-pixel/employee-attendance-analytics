@@ -1,0 +1,6 @@
+employee_id,employee_name,department,date,check_in,check_out,status
+EMP001,Alice Johnson,HR,2026-08-03,09:02:00,17:35:00,Present
+EMP002,Bob Smith,IT,2026-08-03,08:58:00,17:12:00,Present
+EMP003,Charlie Brown,Finance,2026-08-03,09:25:00,18:01:00,Late
+EMP004,Diana Prince,Sales,2026-08-03,,,Absent
+EMP005,Ethan Lee,Marketing,2026-08-03,09:10:00,17:45:00,Present

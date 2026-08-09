@@ -1,27 +1,25 @@
-# Python
+# Python cache
 __pycache__/
 *.py[cod]
 *.pyo
+.pytest_cache/
+.mypy_cache/
 
-# Virtual Environment
+# Virtual environments
 .venv/
 venv/
+env/
 
-# Environment Variables
+# Environment variables / secrets
 .env
+.env.*
 
 # VS Code
 .vscode/
 
-# macOS
-.DS_Store
-
-# Windows
-Thumbs.db
-
-# Python cache
-.pytest_cache/
-.mypy_cache/
-
 # Logs
 *.log
+
+# OS files
+.DS_Store
+Thumbs.db

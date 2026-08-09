@@ -1,5 +1,6 @@
 from google.cloud import storage
 import pandas as pd
+from logger import logger
 
 
 def download_csv(bucket_name, blob_name):
@@ -23,4 +24,29 @@ def download_csv(bucket_name, blob_name):
     # Convert CSV text into DataFrame
     df = pd.read_csv(pd.io.common.StringIO(csv_data))
 
+    logger.info(f"CSV contains {len(df)} rows")
+
     return df
+
+def move_blob(bucket_name, source_blob_name, destination_blob_name):
+    """
+    Move a file inside the same bucket.
+    """
+
+    client = storage.Client(project="employee-attendence-analytics")
+
+    bucket = client.bucket(bucket_name)
+
+    source_blob = bucket.blob(source_blob_name)
+
+    bucket.copy_blob(
+        source_blob,
+        bucket,
+        destination_blob_name
+    )
+
+    source_blob.delete()
+
+    logger.info(
+        f"Moved {source_blob_name} -> {destination_blob_name}"
+    )

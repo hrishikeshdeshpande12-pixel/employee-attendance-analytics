@@ -1,194 +1,173 @@
 # Employee Attendance Analytics
 
-A cloud-based **Employee Attendance Analytics** project built using Google Cloud, Python, SQL, REST APIs, and Power BI.
-
-The project demonstrates an end-to-end data pipeline that ingests attendance files, processes the data, stores it in BigQuery, exposes the data through REST APIs, and provides an interactive Power BI dashboard for analysis.
-
----
+An end-to-end cloud data engineering and business intelligence project that automates employee attendance data ingestion, validation, processing, storage, API access, and dashboard reporting using Google Cloud Platform and Power BI.
 
 ## Project Overview
 
-The system is designed to process employee attendance data uploaded to Google Cloud Storage.
+The project processes attendance CSV files uploaded to Google Cloud Storage. An upload event triggers the ETL pipeline, which validates and transforms the file before loading the data into BigQuery.
 
-When an attendance file is uploaded:
+A Cloud Run REST API exposes the processed attendance data, and Power BI consumes the API to provide an interactive attendance dashboard.
 
-1. The file is stored in Google Cloud Storage.
-2. A Cloud Storage event triggers the ETL service.
-3. The Cloud Run ETL service processes the attendance data.
-4. The processed data is loaded into BigQuery.
-5. A Flask REST API running on Cloud Run queries BigQuery.
-6. Power BI consumes the attendance API and provides interactive analytics.
-
----
+The project also maintains a BigQuery audit table to track every file-processing attempt, including successful and failed executions.
 
 ## Architecture
 
 ```text
                     Google Cloud Storage
-                 employee-attendence-data
-                           |
-                           | File Upload
-                           v
-                  Cloud Storage Event
-                           |
-                           v
+                           │
+                           │ CSV upload
+                           ▼
+                    incoming/ folder
+                           │
+                           │ Object Finalize Event
+                           ▼
+                        Eventarc
+                           │
+                           │ triggers
+                           ▼
                     Cloud Run ETL
-                    attendance-etl
-                           |
-                           | Transform / Load
-                           v
-                       BigQuery
-                    attendance_dw
-                           |
-                           | SQL Queries
-                           v
-                  Cloud Run REST API
-                    attendance-api
-                           |
-                           | REST API
-                           v
-                       Power BI
-                 Attendance Dashboard
+                           │
+                  ┌────────┴────────┐
+                  │                 │
+             Validation        Transformation
+                  │                 │
+                  └────────┬────────┘
+                           │
+                  ┌────────┴─────────┐
+                  │                  │
+               SUCCESS              FAILED
+                  │                  │
+                  ▼                  ▼
+             BigQuery            failed/
+             attendance              │
+                  │                  │
+                  │             Audit record
+                  │
+                  ▼
+            processed/
+                  │
+                  ▼
+          BigQuery Audit Table
+          attendance_audit
+                  │
+                  ▼
+             Cloud Run API
+                  │
+             GET /attendance
+                  │
+                  ▼
+               Power BI
+                  │
+                  ▼
+        Interactive Dashboard
 ```
 
----
+## Data Flow
 
-## End-to-End Data Flow
+### 1. File Upload
 
-```text
-Attendance CSV
-      |
-      v
-Google Cloud Storage
-      |
-      | Object Finalize Event
-      v
-Cloud Run ETL
-      |
-      | Python processing
-      v
-BigQuery
-      |
-      | SQL
-      v
-Cloud Run REST API
-      |
-      | JSON
-      v
-Power BI
-      |
-      v
-Interactive Dashboard
-```
-
----
-
-## Technologies Used
-
-| Technology | Purpose |
-|---|---|
-| Python | ETL processing and API development |
-| Pandas | Attendance data processing |
-| Flask | REST API development |
-| SQL | BigQuery queries and analytics |
-| Google Cloud Storage | Attendance file storage |
-| Cloud Storage Events | ETL trigger |
-| Cloud Run | ETL and REST API deployment |
-| BigQuery | Data warehouse |
-| Docker | Containerization |
-| Artifact Registry | Container image storage |
-| Power BI | Data visualization and analytics |
-| Power Query | REST API data ingestion |
-| DAX | Power BI analytical measures |
-| Git / GitHub | Version control and project repository |
-
----
-
-## Google Cloud Services
-
-The project uses the following Google Cloud services:
-
-- Google Cloud Storage
-- Cloud Run
-- BigQuery
-- Artifact Registry
-- Eventarc / Cloud Storage events
-- IAM
-- Cloud Build APIs where required by the deployment workflow
-
-The project intentionally avoids expensive orchestration services such as Cloud Composer.
-
----
-
-## Google Cloud Storage
-
-The attendance data is stored in the bucket:
-
-```text
-employee-attendence-data
-```
-
-The bucket is configured in the `us-east1` region.
-
-The incoming attendance file is uploaded under:
-
-```text
-incoming/
-```
-
-Example:
+An attendance CSV file is uploaded to the `incoming/` folder of the Google Cloud Storage bucket.
 
 ```text
 gs://employee-attendence-data/incoming/attendance.csv
 ```
 
-The upload event is used to trigger the ETL process.
+### 2. Eventarc Trigger
 
----
+A Cloud Storage Object Finalize event is used with Eventarc.
 
-## Cloud Run ETL
+When a new file is successfully created in the `incoming/` folder, Eventarc triggers the Cloud Run ETL service.
 
-The ETL service is deployed as:
+### 3. Cloud Run ETL
+
+The ETL service:
+
+1. Receives the file event.
+2. Identifies the uploaded CSV file.
+3. Reads the file from Cloud Storage.
+4. Validates the required columns and data.
+5. Applies transformations and data-quality checks.
+6. Loads valid records into BigQuery.
+7. Records the processing result in the audit table.
+8. Moves the processed file to the appropriate Cloud Storage folder.
+
+### 4. File Routing
+
+Files are organized into three Cloud Storage folders:
 
 ```text
-attendance-etl
+employee-attendence-data/
+│
+├── incoming/
+├── processed/
+└── failed/
 ```
 
-Region:
+#### Successful Processing
+
+If the ETL process succeeds:
 
 ```text
-us-east1
+incoming/
+    │
+    ├── attendance.csv
+    │
+    ▼
+Cloud Run ETL
+    │
+    ├── Validation
+    ├── Transformation
+    └── BigQuery Load
+    │
+    ▼
+processed/
+    └── attendance.csv
 ```
 
-The ETL service performs the following operations:
+The successfully processed file is removed from `incoming/` and moved to `processed/`.
 
-1. Receives the file upload event.
-2. Reads the attendance file from Cloud Storage.
-3. Loads the data using Python/Pandas.
-4. Performs required data processing.
-5. Loads the processed attendance records into BigQuery.
+The transformed attendance data is loaded into BigQuery.
 
-The ETL service uses a dedicated service account for its runtime permissions.
+#### Failed Processing
 
----
+If validation or processing fails:
+
+```text
+incoming/
+    │
+    ├── attendance_invalid.csv
+    │
+    ▼
+Cloud Run ETL
+    │
+    └── Validation / Processing Error
+    │
+    ▼
+failed/
+    └── attendance_invalid.csv
+```
+
+The failed file is removed from `incoming/` and moved to `failed/`.
+
+The failure details are also recorded in the BigQuery audit table.
 
 ## BigQuery
 
-BigQuery is used as the analytical data warehouse.
+BigQuery is used as the analytical data warehouse for the processed attendance data.
 
-Dataset:
+### Dataset
 
 ```text
 attendance_dw
 ```
 
-Main table:
+### Main Attendance Table
 
 ```text
 attendance
 ```
 
-The attendance table contains fields such as:
+The table contains attendance records such as:
 
 ```text
 employee_id
@@ -200,33 +179,102 @@ check_out
 status
 ```
 
-BigQuery provides the persistent analytical storage layer used by the REST API.
+### Audit Table
 
----
-
-## REST API
-
-The project contains a Flask REST API deployed to Cloud Run.
-
-Cloud Run service:
+The project also contains an audit table:
 
 ```text
-attendance-api
+attendance_audit
 ```
 
-Region:
+The audit table maintains a file-level history of ETL processing.
+
+It records information such as:
+
+| Column | Description |
+|---|---|
+| generation | Cloud Storage object generation/version |
+| filename | Processed file path/name |
+| bucket | Source Cloud Storage bucket |
+| status | SUCCESS or FAILED |
+| rows_loaded | Number of rows loaded into BigQuery |
+| processed_time | Processing timestamp |
+| error_message | Error details when processing fails |
+
+Example processing history:
 
 ```text
-us-east1
+filename                         status     rows_loaded
+incoming/attendance.csv         SUCCESS    5
+incoming/attendance_invalid.csv FAILED     0
+incoming/new_attendance.csv     SUCCESS    100
 ```
 
-The API queries BigQuery and returns attendance information in JSON format.
+This provides traceability and makes it possible to identify which files were processed successfully, which failed, how many records were loaded, and why a failure occurred.
 
-### Base URL
+## Cloud Storage
+
+The attendance data is stored in:
 
 ```text
-https://attendance-api-37953691228.us-east1.run.app
+Bucket: employee-attendence-data
+Region: us-east1
 ```
+
+Folder structure:
+
+```text
+employee-attendence-data/
+│
+├── incoming/
+│   └── files waiting for processing
+│
+├── processed/
+│   └── successfully processed files
+│
+└── failed/
+    └── files that failed validation or ETL processing
+```
+
+The `incoming/` folder acts as the entry point for the automated pipeline.
+
+## Cloud Run ETL
+
+The ETL service is implemented using Python and runs on Google Cloud Run.
+
+Main responsibilities:
+
+- Cloud Storage event handling
+- CSV ingestion
+- Data validation
+- Data transformation
+- BigQuery loading
+- File movement
+- Error handling
+- Audit logging
+
+### ETL Components
+
+```text
+cloud_run_etl/
+│
+├── app.py
+├── bigquery_helper.py
+├── config.py
+├── create_bq_table.py
+├── logger.py
+├── storage_helper.py
+├── transformations.py
+├── Dockerfile
+├── .dockerignore
+└── requirements.txt
+```
+
+## Cloud Run REST API
+
+A separate Cloud Run service exposes the processed attendance data through REST API endpoints.
+
+The API reads data from BigQuery.
 
 ### Main Endpoint
 
@@ -234,353 +282,277 @@ https://attendance-api-37953691228.us-east1.run.app
 GET /attendance
 ```
 
-This endpoint returns the detailed attendance records used by Power BI.
+This endpoint returns the detailed attendance records consumed by Power BI.
 
-### Employee Attendance
+### Additional Endpoints
 
 ```text
 GET /attendance/<employee_id>
-```
 
-Example:
-
-```text
-GET /attendance/EMP1091
-```
-
-### Department Attendance
-
-```text
-GET /attendance/department/<department>
-```
-
-Example:
-
-```text
-GET /attendance/department/IT
-```
-
-### Date Attendance
-
-```text
 GET /attendance/date/<date>
-```
 
-### Status Attendance
-
-```text
 GET /attendance/status/<status>
-```
 
-### Summary
+GET /attendance/department/<department>
 
-```text
 GET /summary
-```
 
-This endpoint provides overall attendance counts.
-
-### Dashboard
-
-```text
 GET /dashboard
 ```
 
-This endpoint provides pre-aggregated dashboard information.
+### API Components
 
-The Power BI dashboard primarily uses `/attendance` because the detailed attendance data allows Power BI to perform the required filtering, aggregation, and visualization directly.
-
----
+```text
+cloud_run_api/
+│
+├── app.py
+├── bigquery_client.py
+├── config.py
+├── routes.py
+├── services/
+│   └── attendance_service.py
+├── Dockerfile
+├── .dockerignore
+└── requirements.txt
+```
 
 ## Power BI Dashboard
 
-Power BI provides the business intelligence layer of the project.
+The project includes a Power BI dashboard for analyzing employee attendance.
 
-The dashboard connects to:
-
-```text
-GET /attendance
-```
-
-Power Query converts the JSON response from the API into a structured table.
-
-The dashboard provides:
-
-### KPI Metrics
-
-- Total Employees
-- Present Employees
-- Late Employees
-- Absent Employees
-
-### Visualizations
-
-- Employees by Department
-- Attendance Status Distribution
-- Attendance Trend by Date
-
-### Filters
-
-- Department
-- Status
-- Date
-
-The dashboard allows users to interactively analyze attendance patterns.
-
-The Power BI report is located in:
-
-```text
-PowerBI/Attendance_Analytics_Dashboard.pbix
-```
-
-More information about the Power BI implementation is available in:
-
-```text
-PowerBI/README.md
-```
-
----
-
-## Dashboard Screenshot
-
-The Power BI dashboard screenshot is available at:
-
-```text
-PowerBI
-/screenshots/attendance_overview.png
-```
+### Dashboard Preview
 
 ![Employee Attendance Analytics Dashboard](PowerBI/screenshots/attendance_overview.png)
 
----
+The dashboard provides interactive analysis of:
+
+- Total employees
+- Present employees
+- Late employees
+- Absent employees
+- Department-wise employee distribution
+- Attendance status
+- Attendance trends
+- Department filtering
+- Status filtering
+- Date filtering
+
+### Power BI Data Flow
+
+```text
+BigQuery
+   │
+   ▼
+Cloud Run REST API
+   │
+   │ GET /attendance
+   ▼
+Power BI Power Query
+   │
+   ├── Parse JSON
+   ├── Expand records
+   └── Set data types
+   │
+   ▼
+DAX Measures
+   │
+   ▼
+Interactive Dashboard
+```
+
+The Power BI report file is available here:
+
+[Open the Power BI report folder](PowerBI/)
+
+[Download the Power BI report](PowerBI/Attendance_Analytics_Dashboard.pbix)
+
+The Power BI documentation is available here:
+
+[Power BI README](PowerBI/README.md)
+
+## Sample Data
+
+Sample attendance files used during development and testing are available in:
+
+```text
+data/input/
+```
+
+Files include:
+
+```text
+attendance.csv
+attendance_invalid.csv
+new_attendance.csv
+```
+
+The invalid file is used to demonstrate validation failure and the failed-file routing/audit process.
 
 ## Project Structure
 
 ```text
 employee-attendance-analytics/
-|
-├── cloud_run_etl/
-|   ├── ...
-|   └── ...
-|
-├── cloud_run_api/
-|   ├── ...
-|   └── ...
-|
+│
 ├── PowerBI/
-|   ├── Attendance_Analytics_Dashboard.pbix
-|   ├── README.md
-|   └── screenshots/
-|       └── attendance_overview.png
-|
+│   ├── Attendance_Analytics_Dashboard.pbix
+│   ├── README.md
+│   └── screenshots/
+│       └── attendance_overview.png
+│
+├── cloud_run_api/
+│   ├── app.py
+│   ├── bigquery_client.py
+│   ├── config.py
+│   ├── routes.py
+│   ├── services/
+│   │   └── attendance_service.py
+│   ├── Dockerfile
+│   └── requirements.txt
+│
+├── cloud_run_etl/
+│   ├── app.py
+│   ├── bigquery_helper.py
+│   ├── config.py
+│   ├── create_bq_table.py
+│   ├── logger.py
+│   ├── storage_helper.py
+│   ├── transformations.py
+│   ├── Dockerfile
+│   └── requirements.txt
+│
 ├── data/
-|   └── ...
-|
-|
+│   └── input/
+│       ├── attendance.csv
+│       ├── attendance_invalid.csv
+│       └── new_attendance.csv
+│
 ├── scripts/
-|   ├── deploy_etl.ps1
-|   └── deploy_api.ps1
-|
-├── screenshots/
-|   └── ...
-|
-|
-├── requirements.txt
-└── README.md
+│   ├── deploy_api.ps1
+│   └── deploy_etl.ps1
+│
+├── .gitignore
+├── README.md
+└── requirements.txt
 ```
 
-The exact contents of individual application folders may change as the project evolves.
+## Technology Stack
 
----
+| Technology | Purpose |
+|---|---|
+| Google Cloud Storage | File storage and event source |
+| Eventarc | Event-driven ETL trigger |
+| Cloud Run | Serverless ETL and REST API |
+| BigQuery | Data warehouse and audit logging |
+| Python | ETL and API development |
+| Flask | REST API framework |
+| Power BI | Data visualization and business intelligence |
+| Power Query | API data ingestion and transformation |
+| DAX | Analytical measures |
+| Docker | Containerization |
+| Git & GitHub | Version control and project hosting |
+
+## Key Features
+
+- Event-driven ETL pipeline
+- Cloud Storage Object Finalize trigger
+- Automated CSV ingestion
+- Data validation and transformation
+- BigQuery data warehouse
+- File success/failure routing
+- ETL audit logging
+- REST API for analytics access
+- Power BI dashboard
+- Dockerized Cloud Run services
+- Deployment PowerShell scripts
+- Error handling and logging
+
+## Error Handling and Data Quality
+
+The pipeline validates incoming attendance files before loading them into BigQuery.
+
+For invalid files:
+
+1. The ETL process detects the validation/processing error.
+2. The file is not loaded into the attendance table.
+3. The file is moved to the `failed/` folder.
+4. The error is recorded in `attendance_audit`.
+5. The audit record stores the error message for troubleshooting.
+
+For successful files:
+
+1. The file passes validation.
+2. Attendance records are loaded into BigQuery.
+3. A SUCCESS record is written to `attendance_audit`.
+4. The file is moved from `incoming/` to `processed/`.
 
 ## Deployment
 
-The project uses Docker containers for Cloud Run deployment.
-
-### ETL Deployment
-
-The ETL service is deployed as:
+PowerShell scripts are provided for deployment:
 
 ```text
-attendance-etl
+scripts/deploy_etl.ps1
+scripts/deploy_api.ps1
 ```
 
-using the Artifact Registry repository:
-
-```text
-attendance-repo
-```
-
-### API Deployment
-
-The API service is deployed as:
-
-```text
-attendance-api
-```
-
-using the Artifact Registry repository:
-
-```text
-attendance-repo
-```
-
-Example API image:
-
-```text
-us-east1-docker.pkg.dev/employee-attendence-analytics/attendance-repo/attendance-api:v1
-```
-
-The API Cloud Run service uses the dedicated service account:
-
-```text
-api-service-account@employee-attendence-analytics.iam.gserviceaccount.com
-```
-
----
-
-## Configuration
-
-The Cloud Run services use environment variables for configuration.
-
-Example API configuration:
-
-```text
-PROJECT_ID=employee-attendence-analytics
-DATASET_ID=attendance_dw
-TABLE_ID=attendance
-```
-
-The ETL service also uses the Cloud Storage bucket configuration:
-
-```text
-BUCKET_NAME=employee-attendence-data
-```
-
----
-
-## Data Processing
-
-The project uses Python and Pandas for attendance data processing.
-
-The processing layer is responsible for preparing the incoming attendance records before they are stored in BigQuery.
-
-The resulting data can then be queried through SQL and exposed through the REST API.
-
----
-
-## Analytics
-
-The project supports analysis such as:
-
-- Overall attendance distribution
-- Present, late, and absent employee counts
-- Department-wise attendance
-- Employee-specific attendance
-- Date-based attendance analysis
-- Status-based attendance analysis
-- Attendance trends over time
-
----
-
-## Why This Architecture?
-
-This architecture was selected to keep the project:
-
-- Simple
-- Cloud-based
-- Cost-conscious
-- Easy to understand
-- Easy to deploy
-- Suitable for demonstrating data engineering concepts
-
-Instead of using a heavy workflow orchestration platform, the project uses a **Cloud Storage event trigger** to initiate the ETL process.
-
-Cloud Run provides a lightweight compute platform for both the ETL and API services.
-
-BigQuery provides scalable analytical storage, while Power BI provides the visualization layer.
-
----
-
-## Security and IAM
-
-The project uses dedicated service accounts for Cloud Run workloads.
-
-The main service accounts include:
-
-```text
-etl-service-account@employee-attendence-analytics.iam.gserviceaccount.com
-
-api-service-account@employee-attendence-analytics.iam.gserviceaccount.com
-```
-
-Permissions are assigned based on the responsibilities of each service.
-
-The API and ETL workloads are therefore separated rather than relying entirely on a single application identity.
-
----
-
-## Project Objectives
-
-The main objectives of this project are to demonstrate practical knowledge of:
-
-- Cloud-based ETL
-- Event-driven data processing
-- Python data processing
-- BigQuery
-- SQL
-- REST API development
-- Docker containerization
-- Cloud Run deployment
-- IAM and service accounts
-- Power BI
-- Data visualization
-- End-to-end data engineering architecture
-
----
-
-## Future Improvements
-
-Possible future improvements include:
-
-- Automated data quality validation
-- Better failure handling and retry mechanisms
-- More advanced attendance analytics
-- Additional Power BI visualizations
-- API authentication
-- Automated CI/CD deployment
-- Monitoring and alerting
-- More sophisticated data partitioning and optimization
-- Historical attendance trend analysis
-
----
+These scripts help deploy the ETL and API services to Google Cloud Run.
 
 ## Project Outcome
 
-The completed project demonstrates an end-to-end cloud analytics workflow:
+This project demonstrates an end-to-end data engineering workflow:
 
 ```text
-File Upload
-    ↓
-Cloud Storage
-    ↓
-Event Trigger
-    ↓
+Raw CSV File
+     │
+     ▼
+Google Cloud Storage
+     │
+     ▼
+Eventarc
+     │
+     ▼
 Cloud Run ETL
-    ↓
+     │
+     ├── Validate
+     ├── Transform
+     ├── Load
+     └── Audit
+     │
+     ▼
 BigQuery
-    ↓
+     │
+     ▼
 Cloud Run REST API
-    ↓
+     │
+     ▼
 Power BI
+     │
+     ▼
+Business Insights
 ```
 
-The project combines **data engineering, cloud computing, API development, SQL, Python, and business intelligence** into a single practical application.
+The project demonstrates practical experience with:
 
----
+- Cloud data engineering
+- Event-driven architecture
+- ETL pipelines
+- Data validation
+- Data quality and audit logging
+- BigQuery
+- REST APIs
+- Python
+- SQL
+- Docker
+- Google Cloud Run
+- Google Cloud Storage
+- Eventarc
+- Power BI
+- Power Query
+- DAX
+- Git and GitHub
 
 ## Author
 
 **Hrishikesh Deshpande**
 
 Employee Attendance Analytics – Data Engineering & Business Intelligence Project
+
